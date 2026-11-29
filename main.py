@@ -62,6 +62,16 @@ def geocoding(location, key):
 
     return json_status, lat, lng, new_loc
 
+def get_valid_location(prompt_label):
+    while True:
+        print(Fore.WHITE + f"  [?] {prompt_label}")
+        loc = input(Fore.CYAN + "   ➔ " + Style.RESET_ALL).strip()
+        if loc.lower() in ['quit', 'q']: 
+            quit_app()
+        result = geocoding(loc, key)
+        if result[0] != "error" and result[1] != "null":
+            return result
+
 print("\n" + Fore.CYAN + "=" * 65)
 print(Fore.CYAN + "                 WELCOME TO GRAPHHOPPER ROUTE PLANNER ")
 print(Fore.CYAN + "=" * 65)
@@ -71,6 +81,7 @@ while True:
     print(Fore.YELLOW + "                       NEW ROUTE SETUP                         ")
     print(THICK_LINE)
     
+    # 1. Unit Preference
     while True:
         print(Fore.WHITE + "\n  [?] Choose your unit preference (m = miles, k = kilometers, q = quit)")
         unit_pref = input(Fore.CYAN + "   ➔ " + Style.RESET_ALL).lower().strip()
@@ -84,6 +95,7 @@ while True:
             break
         print(Fore.RED + "      [!] Invalid input. Please enter 'm' or 'k'.")
 
+    # 2. Vehicle Profile
     while True:
         print(Fore.WHITE + "\n  [?] Choose a vehicle profile (car, bike, foot, or q = quit)")
         v_input = input(Fore.CYAN + "   ➔ " + Style.RESET_ALL).lower().strip()
@@ -100,27 +112,34 @@ while True:
             break
         print(Fore.RED + "      [!] Invalid profile. Please choose: car, bike, or foot.")
 
-    print("\n" + THIN_LINE)
+    # 3. Intermediate Stops Count (0 to 3)
+    while True:
+        print(Fore.WHITE + "\n  [?] How many intermediate stops? (0-3, default = 0, q = quit)")
+        stops_input = input(Fore.CYAN + "   ➔ " + Style.RESET_ALL).lower().strip()
+        if stops_input in ['q', 'quit']: quit_app()
+        
+        if stops_input == "":
+            num_stops = 0
+            break
+        elif stops_input.isdigit() and 0 <= int(stops_input) <= 3:
+            num_stops = int(stops_input)
+            break
+        print(Fore.RED + "      [!] Invalid input. Please enter a number between 0 and 3.")
+
+    print("\n" + THIN_LINE + "\n")
     
-    while True:
-        print(Fore.WHITE + "\n  [?] Starting Location (e.g., Manila, or q = quit)")
-        loc1 = input(Fore.CYAN + "   ➔ " + Style.RESET_ALL).strip()
-        if loc1.lower() in ['quit', 'q']: quit_app()
-        orig = geocoding(loc1, key)
-        if orig[0] != "error" and orig[1] != "null":
-            break
+    # 4. Collect All Waypoints (Origin -> Stops -> Destination)
+    waypoints = []
+    waypoints.append(get_valid_location("Starting Location (e.g., Manila, or q = quit)"))
 
-    while True:
-        print(Fore.WHITE + "  [?] Destination (e.g., Baguio, or q = quit)")
-        loc2 = input(Fore.CYAN + "   ➔ " + Style.RESET_ALL).strip()
-        if loc2.lower() in ['quit', 'q']: quit_app()
-        dest = geocoding(loc2, key)
-        if dest[0] != "error" and dest[1] != "null":
-            break
+    for i in range(1, num_stops + 1):
+        waypoints.append(get_valid_location(f"Stop {i} Location (or q = quit)"))
 
-    op = "&point=" + str(orig[1]) + "%2C" + str(orig[2])
-    dp = "&point=" + str(dest[1]) + "%2C" + str(dest[2])
-    paths_url = route_url + urllib.parse.urlencode({"key": key, "vehicle": vehicle}) + op + dp
+    waypoints.append(get_valid_location("Final Destination (e.g., Baguio, or q = quit)"))
+
+    # 5. Build Multi-Point Query URL
+    points_query = "".join([f"&point={wp[1]}%2C{wp[2]}" for wp in waypoints])
+    paths_url = route_url + urllib.parse.urlencode({"key": key, "vehicle": vehicle}) + points_query
     
     try:
         paths_reply = requests.get(paths_url, timeout=10)
@@ -132,8 +151,11 @@ while True:
     paths_status = paths_reply.status_code
     paths_data = paths_reply.json()
 
+    # Build full route breadcrumb string (Origin ➔ Stop 1 ➔ ... ➔ Destination)
+    route_chain = " ➔ ".join([wp[3] for wp in waypoints])
+
     print("\n" + THICK_LINE)
-    print(Fore.CYAN + f" NAVIGATION: {orig[3]} ➔ {dest[3]}")
+    print(Fore.CYAN + f" NAVIGATION: {route_chain}")
     print(THICK_LINE)
 
     if paths_status == 200:
@@ -148,9 +170,9 @@ while True:
         hr = int(time_ms / 1000 / 60 / 60)
 
         if use_miles:
-            print(Fore.YELLOW + f" VEHICLE: {vehicle.upper():<6} | DISTANCE: {miles:.1f} mi | TIME: {hr:02d}:{min:02d}:{sec:02d}")
+            print(Fore.YELLOW + f" VEHICLE: {vehicle.upper():<6} | STOPS: {num_stops} | DISTANCE: {miles:.1f} mi | TIME: {hr:02d}:{min:02d}:{sec:02d}")
         else:
-            print(Fore.YELLOW + f" VEHICLE: {vehicle.upper():<6} | DISTANCE: {km:.1f} km | TIME: {hr:02d}:{min:02d}:{sec:02d}")
+            print(Fore.YELLOW + f" VEHICLE: {vehicle.upper():<6} | STOPS: {num_stops} | DISTANCE: {km:.1f} km | TIME: {hr:02d}:{min:02d}:{sec:02d}")
             
         print(THIN_LINE)
         
